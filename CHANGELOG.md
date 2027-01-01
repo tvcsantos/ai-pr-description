@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- Next Version Placeholder -->
 
+## [1.1.5](https://github.com/tvcsantos/ai-pr-description/compare/v1.1.4...v1.1.5) - 2027-01-01
+
+### 🐛 Bug Fixes
+
+* Support reasoning models ([4998cb1](https://github.com/tvcsantos/ai-pr-description/commit/4998cb1927b70b301e64fc7dd7c9a64f821ba0a3))
+
+### 📝 Documentation
+
+* Refresh readme and project guides ([f12662f](https://github.com/tvcsantos/ai-pr-description/commit/f12662f5796e21831bffd146dac34963932ec38a))
+* Reword readme motivation ([bcd35b4](https://github.com/tvcsantos/ai-pr-description/commit/bcd35b441d3b6c039104a609b5c45a4aabe0a972))
+
 ## [1.1.4](https://github.com/tvcsantos/ai-pr-description/compare/v1.1.3...v1.1.4) - 2027-01-01
 
 ### 🔁 CI
