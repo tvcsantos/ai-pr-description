@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- Next Version Placeholder -->
 
+## [1.1.4](https://github.com/tvcsantos/ai-pr-description/compare/v1.1.3...v1.1.4) - 2027-01-01
+
+### 🔁 CI
+
+* Remove redundant versu config ([efdc2b5](https://github.com/tvcsantos/ai-pr-description/commit/efdc2b54b35117af9969bdfcd8bdf24b11222af1))
+* Upgrade versu to v6 and release in two stages ([0e0cf72](https://github.com/tvcsantos/ai-pr-description/commit/0e0cf72b0e799bde0dd740891e5771fcb2b6dfb5))
+
 ## [1.1.3](https://github.com/tvcsantos/ai-pr-description/compare/v1.1.2...v1.1.3) - 2026-10-12
 
 ### 🔁 CI
