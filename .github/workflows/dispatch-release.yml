@@ -13,7 +13,8 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: write # Push the release commit and tag, create the GitHub release
+  actions: write # Dispatch the floating-tag workflow
 
 jobs:
   release:
@@ -22,21 +23,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check release token
-        env:
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        run: |
-          if [ -z "$RELEASE_TOKEN" ]; then
-            echo "::error::Configure the RELEASE_TOKEN repository secret so release tag pushes can trigger the floating-tag workflow."
-            exit 1
-          fi
-
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-          # Unlike GITHUB_TOKEN, this token allows tag pushes to trigger CI.
-          token: ${{ secrets.RELEASE_TOKEN }}
+          fetch-depth: 0 # Full history for commit analysis
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -44,47 +34,65 @@ jobs:
           node-version-file: .node-version
 
       - name: Install Node.js adapter
-        run: npm install --global '@versu/plugin-node@^1.0.8'
+        run: npm install --global '@versu/plugin-node@^4.0.1'
 
       - name: Configure Git identity
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Run Versu
-        id: versu
-        uses: versuhq/versu@v3
+      # Writes the version, changelog and release notes, with no git operations.
+      # Finalize reuses the tag naming set here.
+      - name: Prepare release
+        id: prepare
+        uses: versuhq/versu@v6
         with:
+          mode: prepare
+          dry-run: ${{ inputs.dry-run == true }}
           strip-module-prefix: true
           tag-version-prefix: v
-          dry-run: ${{ inputs.dry-run }}
 
-      - name: Create GitHub releases
-        if: steps.versu.outputs.bumped == 'true' && !inputs.dry-run
-        uses: actions/github-script@v9
-        env:
-          CREATED_TAGS: ${{ steps.versu.outputs.created-tags }}
-          NOTES_PATHS: ${{ steps.versu.outputs.release-notes-paths }}
+      # A failure here leaves nothing committed, pushed or tagged. dist/ is
+      # committed, so a rebuilt bundle becomes part of the release commit.
+      - name: Build and test the release
+        if: steps.prepare.outputs.bumped == 'true' && inputs.dry-run != true
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run package
+
+      - name: Finalize release
+        id: versu
+        if: steps.prepare.outputs.bumped == 'true' && inputs.dry-run != true
+        uses: versuhq/versu@v6
         with:
-          script: |
-            const fs = require("fs");
+          mode: finalize
+          create-releases: true
 
-            const createdTags = JSON.parse(process.env.CREATED_TAGS);
-            const notesPaths = JSON.parse(process.env.NOTES_PATHS);
+      # Tags pushed with the default GITHUB_TOKEN start no workflows, but
+      # dispatches do. Runs even when creating the GitHub release failed,
+      # because the tag is already pushed by then.
+      - name: Update floating tags
+        if: ${{ !cancelled() && steps.versu.outputs.created-tags != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAGS: ${{ steps.versu.outputs.created-tags }}
+        run: |
+          for tag in $(echo "$TAGS" | jq -r '.[].tag'); do
+            gh workflow run ci-update-floating-tags.yml --ref "$tag"
+          done
 
-            for (const { moduleId, tag } of createdTags) {
-              const notes = notesPaths.find((entry) => entry.moduleId === moduleId);
-              if (!notes) {
-                core.warning(`Missing Versu release notes for ${tag} (module ${moduleId}); skipping release creation.`);
-                continue;
-              }
-
-              await github.rest.repos.createRelease({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                tag_name: tag,
-                name: tag,
-                body: fs.readFileSync(notes.path, "utf8"),
-                generate_release_notes: false,
-              });
-            }
+      - name: Summary
+        if: always() && steps.prepare.outputs.bumped == 'true'
+        env:
+          CHANGED: ${{ steps.prepare.outputs.changed-modules }}
+          DRY_RUN: ${{ inputs.dry-run == true }}
+          OUTCOME: ${{ steps.versu.outcome }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then title="Would release"
+          elif [ "$OUTCOME" = success ]; then title="Released"
+          else title="Release failed"; fi
+          echo "### $title" >> "$GITHUB_STEP_SUMMARY"
+          echo "$CHANGED" | jq -r '.[] | "- \(.name): \(.from) → \(.to)"' >> "$GITHUB_STEP_SUMMARY"

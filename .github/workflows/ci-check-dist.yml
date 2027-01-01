@@ -28,10 +28,10 @@ jobs:
           cache: npm
 
       - name: Install Versu Node Plugin
-        run: npm install --global '@versu/plugin-node@^1.0.8'
+        run: npm install --global '@versu/plugin-node@^4.0.1'
 
       - name: Preview next release
-        uses: versuhq/versu@v3
+        uses: versuhq/versu@v6
         with:
           strip-module-prefix: true
           tag-version-prefix: v
