@@ -1,55 +1,57 @@
-# AI PR Description GitHub Action
+![AI PR Description banner: a green chip writing a pull request description](docs/assets/banner.svg)
 
-Autofill the description of your pull requests with the power of AI!
+<p align="center">
+  <a href="https://github.com/tvcsantos/ai-pr-description/actions/workflows/ci-check-dist.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/tvcsantos/ai-pr-description/ci-check-dist.yml?branch=main&amp;label=build"></a>
+  <a href="https://github.com/tvcsantos/ai-pr-description/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/tvcsantos/ai-pr-description"></a>
+  <a href="./LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/tvcsantos/ai-pr-description"></a>
+</p>
 
-## Spend less time writing PR descriptions
+# AI PR Description
 
-PR descriptions are easy to leave until last, then rush—or skip. This action
-turns a pull request's title and changes into a useful first draft. Reviewers
-get context on the purpose of the change before they dive into the diff.
+AI PR Description is a GitHub Action that drafts your pull request descriptions, so reviewers know why a change matters before they read the code.
 
-It focuses on why the change matters, not just what files changed. It fills in
-only an empty description by default, so authors keep control. You can also
-choose to overwrite an existing description or publish the draft as a comment.
+## Motivation
 
-### Automate PR descriptions on your terms
+You've spent the afternoon on a change and it finally works. You open a pull request, and there's the empty description box. You type “fixes stuff”, promise yourself you'll come back to it and move on.
 
-Want more control than GitHub Copilot's built-in PR summaries? Run description
-generation as your own GitHub Actions workflow. Choose the AI service, tailor
-the writing to your team's conventions, and control how the result is
-published:
+Now someone else has to play detective. Your reviewer pieces together the purpose from the code and asks questions you could have answered in two sentences. Months later, a teammate tracing a bug lands on the same page and finds nothing. Whether it was a one-line fix, a routine upgrade or a week-long feature, the reasoning left with you.
 
-- **Run it your way:** Trigger generation on pull request events and control
-  who it runs for with your existing Actions workflow.
-- **Choose the AI service:** Use OpenAI, Azure OpenAI, or another
-  OpenAI-compatible Chat Completions API, including a custom base URL.
-- **Match your review process:** Set team-specific prompts and examples, then
-  fill an empty description, explicitly overwrite it, or publish a comment.
+AI PR Description gives every pull request a starting point. It reads the title and the changes, then writes a first draft about what the change is for. You correct a draft instead of facing a blank box, and everyone who comes later has somewhere to start.
 
-You manage the provider credentials and pay any usage charges directly to your
-AI provider.
+## Key features
 
-## Usage
+- **Give reviewers the story first.** Open a pull request with an empty description and a draft appears in its place. A teammate picking up your login fix can read what it's for before opening a single file.
+- **Keep the words you wrote.** If you've already explained a tricky database change, your description stays as it is unless you choose to replace it.
+- **Get a second version beside your own.** Have the draft posted as a comment when your team likes to write its own descriptions but wants a summary to compare.
+- **Make it sound like your team.** Share an example of a description you like, such as one that always ends with testing notes, and new drafts can follow its lead.
+- **Use the AI service you already have.** Connect OpenAI, Azure OpenAI or a compatible service, so a company with an approved provider can stick with it.
 
-### Generate a PR description
+## Quick start
 
-1. Add your API key as a [repository secret][repository-secret].
-2. Add the action to a pull request workflow:
+Get your first AI-written description on a real pull request. You'll need a GitHub repository where you can change the settings and an [OpenAI API key](https://platform.openai.com/api-keys). OpenAI bills you directly for usage.
+
+The action sends the pull request title and code changes to your AI provider, so check that you're allowed to share them.
+
+1. In your repository, open **Settings > Secrets and variables > Actions**. On the **Secrets** tab, select **New repository secret**. Name it `OPENAI_API_KEY` and paste in your key.
+2. On the **Variables** tab, select **New repository variable**. Name it `OPENAI_MODEL` and enter `gpt-6-luna`, OpenAI's low-cost model. You can [choose another model](./docs/configuration.md#choose-a-model) later.
+3. On a new branch, create `.github/workflows/pr-description.yml` with this content.
 
    ```yaml
    name: Autofill PR description
 
    on: pull_request
 
+   permissions:
+     contents: read
+     pull-requests: write
+
    concurrency:
-     group:
-       ai-pr-description-${{ github.event.pull_request.number || github.ref }}
+     group: ai-pr-description-${{ github.event.pull_request.number }}
      cancel-in-progress: false
 
    jobs:
      ai-pr-description:
        runs-on: ubuntu-latest
-
        steps:
          - uses: tvcsantos/ai-pr-description@v1
            with:
@@ -57,118 +59,62 @@ AI provider.
              provider: openai
              openai-api-key: ${{ secrets.OPENAI_API_KEY }}
              openai-model: ${{ vars.OPENAI_MODEL }}
+             max-tokens: 25000
    ```
 
-### Configure the provider
+   The `max-tokens` line sets an upper limit on what each run can generate. This model uses part of it to think before writing.
 
-| Input                      | Required | Notes                               |
-| -------------------------- | -------- | ----------------------------------- |
-| `github-token`             | Yes      | GitHub token                        |
-| `provider`                 | Yes      | `openai` or `azure-openai`          |
-| `openai-api-key`           | Yes      | Used with either provider           |
-| `openai-model`             | Yes      | Model name or Azure deployment name |
-| `openai-base-url`          | No       | Compatible API URL when using `openai` |
-| `azure-endpoint`           | Azure    | Required when using `azure-openai`  |
-| `azure-openai-api-version` | Azure    | Required when using `azure-openai`  |
+4. Commit the file, push the branch and open a pull request. Leave the description empty, clearing any text GitHub filled in for you.
 
-### Customize generation
+When the **Autofill PR description** check finishes, refresh the page. You should see a description of the workflow you just added. Edit it as you like, then merge the pull request to use the action on future ones.
 
-| Input                   | Description                        | Default                      |
-| ----------------------- | ---------------------------------- | ---------------------------- |
-| `pull-request-id`       | Pull request ID                    | Detected from event metadata |
-| `max-tokens`            | Maximum generated tokens           | `1000`                       |
-| `temperature`           | Creativity level (`0` to `2`)      | `0.6`                        |
-| `sample-prompt`         | Context prompt                     | `SAMPLE_PROMPT`              |
-| `sample-response`       | Example response                   | `GOOD_SAMPLE_RESPONSE`       |
-| `completion-prompt`     | Description-generation prompt      | `COMPLETION_PROMPT`          |
-| `overwrite-description` | Replace an existing PR description | `false`                      |
+From here, you can:
 
-### Publish as a comment
-
-Set `output-mode` to `comment` to leave the PR description unchanged:
-
-```yaml
-- uses: tvcsantos/ai-pr-description@v1
-  with:
-    github-token: ${{ secrets.GITHUB_TOKEN }}
-    provider: openai
-    openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-    openai-model: ${{ vars.OPENAI_MODEL }}
-    output-mode: comment
-```
-
-**Update existing comment:**
-
-Set `comment-mode` to `update` to edit the action's existing comment. This
-requires `pull-requests: write`, the same token identity across runs, and a
-shared `concurrency` group across workflows publishing to the same PR.
-
-**Create a new comment:**
-
-Set `comment-mode` to `create` to post a new comment each run.
+- [Connect Azure OpenAI or another compatible service](./docs/configuration.md#choose-an-ai-provider)
+- [Post the draft as a comment or replace existing descriptions](./docs/configuration.md#choose-where-the-result-goes)
+- [Adjust the writing style](./docs/configuration.md#adjust-the-writing)
+- [Fix a run that didn't work](./docs/troubleshooting.md)
 
 ## Development
 
-Install dependencies:
+You'll need Git and Node.js 24 or later. The exact version used in CI is in `.node-version`.
+
+### Set up the project
 
 ```sh
+git clone https://github.com/tvcsantos/ai-pr-description.git
+cd ai-pr-description
 npm ci
 ```
 
-Run tests and type-check:
+### Test and build
 
 ```sh
-npm test
 npm run typecheck
-```
-
-Build the action bundle:
-
-```sh
+npm test
 npm run bundle
 ```
 
-## Troubleshooting
+Jest should report that every test suite passed. The last command formats the code and rebuilds `dist/index.js`, which is the file GitHub runs. Commit any changes in `dist/` along with your source changes, because CI checks that they match.
 
-<!-- markdownlint-disable MD033 -->
+### Try your changes
 
-<details>
-<summary>Permission denied when updating the PR description (403)</summary>
-
-A `403` error usually means the token cannot write to the pull request. When
-using `GITHUB_TOKEN`, grant permission in your workflow:
+The action needs a real pull request to work on. Push your branch to your fork, then point a test repository's workflow at it.
 
 ```yaml
-permissions:
-  contents: read
-  pull-requests: write
+- uses: YOUR-USERNAME/ai-pr-description@your-branch
 ```
 
-If the error persists, check **Settings > Actions > General > Workflow
-permissions** for repository or organization restrictions. Workflows triggered
-by pull requests from forks typically receive a read-only `GITHUB_TOKEN`, so
-this setting alone may not resolve the error.
-
-</details>
-
-<!-- markdownlint-enable MD033 -->
+Keep the same `with` settings as in the quick start. See the [contributing guide](./CONTRIBUTING.md#submit-a-pull-request) for commit messages and pull requests.
 
 ## Contributing
 
-Contributions are welcome. Please read the [contribution guide](CONTRIBUTING.md)
-and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
+Thanks for helping improve AI PR Description! Before you get started, take a look at our [contributing guide](./CONTRIBUTING.md) and [Code of Conduct](./CODE_OF_CONDUCT.md).
 
 ## Project origins
 
-This project started as a fork of Dimitris Platis's
-[`platisd/openai-pr-description`][openai-pr-description] and has since been
-substantially adapted. It is maintained independently and may differ from the
-original project.
+This project started as a fork of Dimitris Platis's [`platisd/openai-pr-description`](https://github.com/platisd/openai-pr-description) and has since been substantially adapted. It is maintained independently and may differ from the original project.
 
-[repository-secret]:
-  https://docs.github.com/en/actions/security-guides/encrypted-secrets
-[openai-pr-description]: https://github.com/platisd/openai-pr-description
+## License
+
+AI PR Description is available under the [MIT License](./LICENSE).
