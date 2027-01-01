@@ -44095,6 +44095,68 @@ const _deployments_endpoints = new Set([
 ]);
 const API_KEY_SENTINEL = '<Missing Key>';
 
+const UNSUPPORTED_MESSAGE = /unsupported|not support|unrecognized|unknown|unexpected|not permitted|not allowed/i;
+/**
+ * Whether the API refused the request because the model or service does not
+ * accept the parameter, as opposed to, for example, an out-of-range value.
+ */
+function isParameterUnsupported(error, parameter) {
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    const { status, param, code } = error;
+    if (status !== 400 && status !== 422) {
+        return false;
+    }
+    const namesParameter = param
+        ? param === parameter
+        : new RegExp(`\\b${parameter}\\b`).test(error.message);
+    return (namesParameter &&
+        (code === 'unsupported_parameter' ||
+            code === 'unsupported_value' ||
+            UNSUPPORTED_MESSAGE.test(error.message)));
+}
+/**
+ * Requests a chat completion, adapting to what the model accepts: the token
+ * limit has two names, and reasoning models can reject a custom temperature.
+ * Each adjustment is made at most once.
+ */
+async function createChatCompletion(client, request, preferredTokenLimit) {
+    let tokenLimit = preferredTokenLimit;
+    let sendTemperature = true;
+    for (;;) {
+        try {
+            const response = await client.chat.completions.create({
+                model: request.model,
+                messages: request.messages,
+                [tokenLimit]: request.maxTokens,
+                ...(sendTemperature ? { temperature: request.temperature } : {})
+            });
+            const choice = response.choices[0];
+            if (choice?.finish_reason === 'length' && !choice.message.content) {
+                throw new Error(`The model used all ${request.maxTokens} tokens before writing a description. Increase max-tokens.`);
+            }
+            return choice?.message.content ?? undefined;
+        }
+        catch (error) {
+            if (tokenLimit === preferredTokenLimit &&
+                isParameterUnsupported(error, tokenLimit)) {
+                tokenLimit =
+                    tokenLimit === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens';
+                info(`Retrying with ${tokenLimit} for model ${request.model}`);
+            }
+            else if (sendTemperature &&
+                isParameterUnsupported(error, 'temperature')) {
+                sendTemperature = false;
+                info(`Model ${request.model} does not accept the temperature setting, retrying without it`);
+            }
+            else {
+                throw error;
+            }
+        }
+    }
+}
+
 class AzureOpenAIProvider {
     client;
     constructor(apiKey, endpoint, apiVersion) {
@@ -44105,29 +44167,21 @@ class AzureOpenAIProvider {
         });
     }
     async generateChatCompletion(request) {
-        const response = await this.client.chat.completions.create({
-            model: request.model,
-            messages: request.messages,
-            temperature: request.temperature,
-            max_tokens: request.maxTokens
-        });
-        return response.choices[0]?.message.content ?? undefined;
+        // Older Azure API versions only recognize max_tokens
+        return createChatCompletion(this.client, request, 'max_tokens');
     }
 }
 
 class OpenAIProvider {
     client;
+    tokenLimit;
     constructor(apiKey, baseURL) {
         this.client = new OpenAI({ apiKey, baseURL });
+        // OpenAI deprecated max_tokens, but compatible services may only know it
+        this.tokenLimit = baseURL ? 'max_tokens' : 'max_completion_tokens';
     }
     async generateChatCompletion(request) {
-        const response = await this.client.chat.completions.create({
-            model: request.model,
-            messages: request.messages,
-            temperature: request.temperature,
-            max_tokens: request.maxTokens
-        });
-        return response.choices[0]?.message.content ?? undefined;
+        return createChatCompletion(this.client, request, this.tokenLimit);
     }
 }
 

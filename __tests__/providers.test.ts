@@ -1,14 +1,17 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import type { ChatCompletionRequest } from '../src/ai/provider.js'
 
-type Response = { choices: { message: { content?: string | null } }[] }
+type Response = {
+  choices: { message: { content?: string | null }; finish_reason?: string }[]
+}
 const create =
   jest.fn<
     (request: {
       model: string
       messages: ChatCompletionRequest['messages']
-      max_tokens: number
-      temperature: number
+      max_tokens?: number
+      max_completion_tokens?: number
+      temperature?: number
     }) => Promise<Response>
   >()
 const OpenAI = jest.fn(function (options: {
@@ -25,6 +28,8 @@ const AzureOpenAI = jest.fn(function (options: {
   return { chat: { completions: { create } } }
 })
 jest.unstable_mockModule('openai', () => ({ OpenAI, AzureOpenAI }))
+const info = jest.fn()
+jest.unstable_mockModule('@actions/core', () => ({ info }))
 const { createAIProvider, aiProviderConfigurationSchema } =
   await import('../src/ai/provider-factory.js')
 
@@ -34,6 +39,22 @@ const request: ChatCompletionRequest = {
   maxTokens: 100,
   temperature: 0.6
 }
+
+function apiError(
+  message: string,
+  details: { status?: number; param?: string; code?: string } = {}
+) {
+  return Object.assign(new Error(message), { status: 400, ...details })
+}
+
+const maxTokensRejected = apiError(
+  "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+  { param: 'max_tokens', code: 'unsupported_parameter' }
+)
+const temperatureRejected = apiError(
+  "Unsupported value: 'temperature' does not support 0.6 with this model. Only the default (1) value is supported.",
+  { param: 'temperature', code: 'unsupported_value' }
+)
 
 describe('AI providers', () => {
   beforeEach(() => {
@@ -118,12 +139,26 @@ describe('AI providers', () => {
     }
   )
 
-  describe.each(['openai', 'azure-openai'])('%s adapter', (provider) => {
+  describe.each([
+    { provider: 'openai', limit: 'max_completion_tokens' },
+    {
+      provider: 'openai',
+      baseURL: 'https://ai.example.com/v1',
+      limit: 'max_tokens'
+    },
+    { provider: 'azure-openai', limit: 'max_tokens' }
+  ])('$provider adapter (base URL: $baseURL)', (settings) => {
+    const { provider, baseURL, limit } = settings
+    const otherLimit =
+      limit === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens'
+    const base = { model: request.model, messages: request.messages }
+
     function adapter() {
       return createAIProvider(
         aiProviderConfigurationSchema.parse({
           provider,
           apiKey: 'key',
+          baseURL,
           endpoint: 'https://example.com',
           apiVersion: 'version'
         })
@@ -135,11 +170,91 @@ describe('AI providers', () => {
         'Description'
       )
       expect(create).toHaveBeenCalledWith({
-        model: request.model,
-        messages: request.messages,
-        max_tokens: request.maxTokens,
-        temperature: request.temperature
+        ...base,
+        [limit]: 100,
+        temperature: 0.6
       })
+      expect(create).toHaveBeenCalledTimes(1)
+    })
+
+    it('switches the token limit name when the first is not recognized', async () => {
+      create.mockRejectedValueOnce(
+        apiError(`Unrecognized request argument supplied: ${limit}`)
+      )
+      await expect(adapter().generateChatCompletion(request)).resolves.toBe(
+        'Description'
+      )
+      expect(create).toHaveBeenCalledTimes(2)
+      expect(create).toHaveBeenLastCalledWith({
+        ...base,
+        [otherLimit]: 100,
+        temperature: 0.6
+      })
+    })
+
+    it('omits the temperature when the model rejects it', async () => {
+      create.mockRejectedValueOnce(temperatureRejected)
+      await expect(adapter().generateChatCompletion(request)).resolves.toBe(
+        'Description'
+      )
+      expect(create).toHaveBeenCalledTimes(2)
+      expect(create).toHaveBeenLastCalledWith({ ...base, [limit]: 100 })
+    })
+
+    it('stops when neither token limit name is accepted', async () => {
+      const error = apiError(
+        'Unsupported parameters: max_tokens, max_completion_tokens'
+      )
+      create.mockRejectedValue(error)
+      await expect(adapter().generateChatCompletion(request)).rejects.toBe(
+        error
+      )
+      expect(create).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+      apiError(`${limit} is too large`, {
+        param: limit,
+        code: 'invalid_value'
+      }),
+      apiError(`Unsupported parameter: ${limit}`, { status: 500 }),
+      apiError("Unsupported parameter: 'messages'", { param: 'messages' })
+    ])('does not retry other failures: %s', async (error) => {
+      create.mockRejectedValue(error)
+      await expect(adapter().generateChatCompletion(request)).rejects.toBe(
+        error
+      )
+      expect(create).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not retry failures that are not errors', async () => {
+      create.mockRejectedValue('offline')
+      await expect(adapter().generateChatCompletion(request)).rejects.toBe(
+        'offline'
+      )
+      expect(create).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([null, ''])(
+      'explains when the limit is spent before any text: %j',
+      async (content) => {
+        create.mockResolvedValue({
+          choices: [{ message: { content }, finish_reason: 'length' }]
+        })
+        await expect(adapter().generateChatCompletion(request)).rejects.toThrow(
+          'Increase max-tokens'
+        )
+        expect(create).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it('keeps text that was cut off at the limit', async () => {
+      create.mockResolvedValue({
+        choices: [{ message: { content: 'Partial' }, finish_reason: 'length' }]
+      })
+      await expect(adapter().generateChatCompletion(request)).resolves.toBe(
+        'Partial'
+      )
     })
 
     it.each<Response>([
@@ -163,6 +278,27 @@ describe('AI providers', () => {
       await expect(adapter().generateChatCompletion(request)).rejects.toThrow(
         'API unavailable'
       )
+    })
+  })
+
+  it('adapts to a reasoning model that rejects both settings', async () => {
+    create
+      .mockRejectedValueOnce(maxTokensRejected)
+      .mockRejectedValueOnce(temperatureRejected)
+    const provider = createAIProvider({
+      provider: 'azure-openai',
+      apiKey: 'key',
+      endpoint: 'https://example.com',
+      apiVersion: 'version'
+    })
+    await expect(provider.generateChatCompletion(request)).resolves.toBe(
+      'Description'
+    )
+    expect(create).toHaveBeenCalledTimes(3)
+    expect(create).toHaveBeenLastCalledWith({
+      model: request.model,
+      messages: request.messages,
+      max_completion_tokens: 100
     })
   })
 })

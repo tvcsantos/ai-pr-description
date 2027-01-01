@@ -1,4 +1,5 @@
 import { AzureOpenAI } from 'openai'
+import { createChatCompletion } from './chat-completion.js'
 import type { AIProvider, ChatCompletionRequest } from './provider.js'
 
 export class AzureOpenAIProvider implements AIProvider {
@@ -15,12 +16,7 @@ export class AzureOpenAIProvider implements AIProvider {
   async generateChatCompletion(
     request: ChatCompletionRequest
   ): Promise<string | undefined> {
-    const response = await this.client.chat.completions.create({
-      model: request.model,
-      messages: request.messages,
-      temperature: request.temperature,
-      max_tokens: request.maxTokens
-    })
-    return response.choices[0]?.message.content ?? undefined
+    // Older Azure API versions only recognize max_tokens
+    return createChatCompletion(this.client, request, 'max_tokens')
   }
 }

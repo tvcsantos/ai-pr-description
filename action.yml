@@ -35,13 +35,16 @@ inputs:
       endpoint'
     required: true
   max-tokens:
-    description: 'Maximum number of tokens to generate'
+    description:
+      'Maximum number of tokens to generate. Reasoning models also spend these
+      tokens on thinking, so they need a higher limit.'
     required: false
     default: '1000'
   temperature:
     description:
       'Temperature for the model, higher values will make the model more
-      creative, lower values will make it more conservative'
+      creative, lower values will make it more conservative. Left out when the
+      model does not accept it.'
     required: false
     default: '0.6'
   sample-prompt:
