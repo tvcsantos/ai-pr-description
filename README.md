@@ -14,7 +14,7 @@ AI PR Description is a GitHub Action that drafts your pull request descriptions,
 
 You've spent the afternoon on a change and it finally works. You open a pull request, and there's the empty description box. You type “fixes stuff”, promise yourself you'll come back to it and move on.
 
-Now someone else has to play detective. Your reviewer pieces together the purpose from the code and asks questions you could have answered in two sentences. Months later, a teammate tracing a bug lands on the same page and finds nothing. Whether it was a one-line fix, a routine upgrade or a week-long feature, the reasoning left with you.
+Now someone else has to play detective. Your reviewer pieces together the purpose from the code and asks questions you could have answered in two sentences. Months later, a teammate tracing a bug opens the same page and finds nothing. Whether it was a one-line fix, a routine upgrade or a week-long feature, the reasoning left with you.
 
 AI PR Description gives every pull request a starting point. It reads the title and the changes, then writes a first draft about what the change is for. You correct a draft instead of facing a blank box, and everyone who comes later has somewhere to start.
 
